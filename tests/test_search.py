@@ -115,6 +115,38 @@ def test_http_endpoints():
             assert False, "Expected 404"
         except urllib.error.HTTPError as err:
             assert err.code == 404
+
+        apply_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/apply",
+            data=json.dumps({
+                "job_id": "3",
+                "title": "Junior Business Analyst",
+                "company": "Beta Tech",
+                "city": "Pune",
+                "name": "Aarav Sharma",
+                "email": "aarav@example.com",
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(apply_req) as resp:
+            assert resp.status == 201
+            created = json.loads(resp.read().decode("utf-8"))
+            assert created["application_id"] == "APP-001"
+            assert created["status"] == "submitted"
+            assert created["job_id"] == "3"
+
+        bad_req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/apply",
+            data=json.dumps({"job_id": "3", "name": "Aarav"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(bad_req)
+            assert False, "Expected 400"
+        except urllib.error.HTTPError as err:
+            assert err.code == 400
     finally:
         srv.shutdown()
         srv.server_close()

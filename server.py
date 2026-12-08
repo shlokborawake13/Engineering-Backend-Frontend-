@@ -1,6 +1,8 @@
 """Minimal stdlib HTTP server exposing the jobfeed search API and frontend."""
 import json
 import os
+import threading
+from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,11 +29,13 @@ def _parse_bool(value, default=True):
 
 def make_handler(jobs):
     """Create a request handler class bound to an in-memory jobs list."""
+    applications = []
+    applications_lock = threading.Lock()
 
     class JobFeedHandler(BaseHTTPRequestHandler):
         def _send_cors_headers(self):
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
         def _send_json(self, status, payload):
@@ -104,8 +108,62 @@ def make_handler(jobs):
 
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
+        def do_POST(self):
+            parsed = urlparse(self.path)
+            if parsed.path != "/apply":
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+                return
+
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid Content-Length"})
+                return
+
+            if length <= 0 or length > 65536:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid request body size"})
+                return
+
+            try:
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid JSON"})
+                return
+
+            if not isinstance(payload, dict):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "JSON object required"})
+                return
+
+            job_id = str(payload.get("job_id") or "").strip()
+            name = str(payload.get("name") or "").strip()
+            email = str(payload.get("email") or "").strip()
+            if not job_id or not name or "@" not in email:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": "job_id, name, and a valid email are required"},
+                )
+                return
+
+            with applications_lock:
+                app_record = {
+                    "application_id": f"APP-{len(applications) + 1:03d}",
+                    "status": "submitted",
+                    "submitted_at": datetime.now(timezone.utc).isoformat(),
+                    "job_id": job_id,
+                    "title": str(payload.get("title") or "").strip(),
+                    "company": str(payload.get("company") or "").strip(),
+                    "city": str(payload.get("city") or "").strip(),
+                    "name": name,
+                    "email": email,
+                    "phone": str(payload.get("phone") or "").strip(),
+                    "portfolio_url": str(payload.get("portfolio_url") or "").strip(),
+                    "note": str(payload.get("note") or "").strip(),
+                }
+                applications.append(app_record)
+
+            self._send_json(HTTPStatus.CREATED, app_record)
+
         def log_message(self, format, *args):
-            # Keep server output concise; override in subclasses if silent logs are desired.
             super().log_message(format, *args)
 
     return JobFeedHandler

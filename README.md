@@ -30,6 +30,7 @@ Zero-dependency `ThreadingHTTPServer` serving both the JSON API and the frontend
     - `fresher_only` (optional boolean, defaults to `true`)
 - `GET /cities` — Returns sorted list of canonical cities available in the feed.
 - `GET /health` — Health check endpoint returning `{"status": "ok"}`.
+- `POST /apply` — Accepts `{ job_id, name, email, ... }` JSON and returns `201 Created` with an application confirmation ID.
 - `GET /` — Serves the mobile-first frontend ([`index.html`](index.html)).
 
 ### 3. Mobile-First Frontend ([`index.html`](index.html))
