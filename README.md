@@ -51,7 +51,11 @@ Zero-dependency `ThreadingHTTPServer` serving both the JSON API and the frontend
 │   ├── test_feed.py       # Original starter tests (unmodified)
 │   └── test_search.py     # Search and HTTP API endpoint tests
 ├── index.html             # Mobile-first frontend (live API + static fallback)
+├── config.js              # Optional Render API base URL for Vercel frontend
 ├── server.py              # Zero-dependency Python HTTP server
+├── render.yaml            # Render Blueprint for backend deployment
+├── vercel.json            # Vercel static hosting config for frontend
+├── requirements.txt       # Python test dependency (stdlib-only runtime)
 ├── ISSUE.md               # Task specification
 ├── NOTES.md               # Concise summary of bugs, changes, and trade-offs
 └── README.md
@@ -88,9 +92,24 @@ By default, the server listens on `0.0.0.0:8000` (configurable via `HOST` and `P
 
 ---
 
-## Deployment Options
+## Deployment (Backend on Render + Frontend on Vercel)
 
-- **Static Frontend (GitHub Pages / Vercel / Netlify):**
-  Deploy the repository root directly. [`index.html`](index.html) detects that `/jobs` is unavailable on a static host and loads [`data/jobs.json`](data/jobs.json) client-side with identical normalization, deduplication, and filtering.
-- **Full-Stack Python Server (Render / Railway / Fly.io):**
-  Set the start command to `python server.py`. The server binds to `0.0.0.0:$PORT` automatically.
+### 1. Deploy Backend on Render
+1. Go to [Render](https://render.com) -> **New +** -> **Web Service** (or **Blueprint** using [`render.yaml`](render.yaml)).
+2. Connect `shlokborawake13/Engineering-Backend-Frontend-`.
+3. Use these settings:
+   - **Runtime:** Python 3
+   - **Build Command:** `pip install -r requirements.txt`
+   - **Start Command:** `python server.py`
+   - **Health Check Path:** `/health`
+4. Once deployed, copy your Render URL (e.g. `https://pehlakadam-job-feed-api.onrender.com`) and verify `/jobs?city=Pune&q=analyst`.
+
+### 2. Deploy Frontend on Vercel
+1. (Optional) Set your Render URL in [`config.js`](config.js):
+   ```js
+   window.JOB_FEED_API_URL = "https://pehlakadam-job-feed-api.onrender.com";
+   ```
+   *(Or connect anytime by clicking the status pill in the UI or passing `?api=https://your-render-url.onrender.com`.)*
+2. Go to [Vercel](https://vercel.com) -> **Add New Project** -> import `shlokborawake13/Engineering-Backend-Frontend-`.
+3. Keep **Framework Preset** as `Other` and **Root Directory** as `./`, then click **Deploy**.
+4. Even if the Render free-tier backend is asleep or unconfigured, [`index.html`](index.html) automatically falls back to [`data/jobs.json`](data/jobs.json) so the feed always loads.

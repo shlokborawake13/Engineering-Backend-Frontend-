@@ -106,6 +106,10 @@ def test_http_endpoints():
             assert resp.status == 200
             assert "text/html" in resp.headers.get("Content-Type", "")
 
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/config.js") as resp:
+            assert resp.status == 200
+            assert "JOB_FEED_API_URL" in resp.read().decode("utf-8")
+
         try:
             urllib.request.urlopen(f"http://127.0.0.1:{port}/missing")
             assert False, "Expected 404"

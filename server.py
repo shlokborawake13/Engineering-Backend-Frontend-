@@ -11,6 +11,7 @@ from jobfeed.feed import load, search
 ROOT_DIR = Path(__file__).resolve().parent
 DATA_PATH = ROOT_DIR / "data" / "jobs.json"
 INDEX_PATH = ROOT_DIR / "index.html"
+CONFIG_PATH = ROOT_DIR / "config.js"
 
 
 def _parse_bool(value, default=True):
@@ -91,6 +92,10 @@ def make_handler(jobs):
 
             if path in {"/", "/index.html"}:
                 self._send_file(INDEX_PATH, "text/html; charset=utf-8")
+                return
+
+            if path == "/config.js":
+                self._send_file(CONFIG_PATH, "application/javascript; charset=utf-8")
                 return
 
             if path == "/data/jobs.json":

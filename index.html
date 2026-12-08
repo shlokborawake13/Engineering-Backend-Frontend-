@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Pehla Kadam · Fresher Job Feed</title>
+  <script src="./config.js"></script>
   <style>
     :root {
       --bg: #f8fafc;
@@ -73,11 +74,39 @@
       flex-shrink: 0;
       font-size: 0.75rem;
       font-weight: 600;
-      padding: 5px 10px;
+      padding: 6px 11px;
+      border: 1px solid transparent;
       border-radius: 999px;
       background: var(--accent-soft);
       color: var(--accent-text);
       white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .status-pill:hover {
+      border-color: var(--accent);
+    }
+
+    .api-drawer {
+      display: none;
+      margin-bottom: 10px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface-muted);
+      gap: 8px;
+    }
+
+    .api-drawer.open {
+      display: grid;
+      grid-template-columns: 1fr;
+    }
+
+    @media (min-width: 640px) {
+      .api-drawer.open {
+        grid-template-columns: 1fr auto auto;
+        align-items: center;
+      }
     }
 
     .controls {
@@ -110,6 +139,34 @@
     .select:focus {
       border-color: var(--accent);
       box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+    }
+
+    .btn-secondary {
+      min-height: 40px;
+      padding: 8px 14px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      min-height: 40px;
+      padding: 8px 14px;
+      border: 0;
+      border-radius: 9px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
     }
 
     .chip-bar {
@@ -310,7 +367,21 @@
           <h1 class="brand-title">Pehla Kadam · Job Feed</h1>
           <p class="brand-sub">Curated fresher &amp; early-career roles across India</p>
         </div>
-        <span id="modeBadge" class="status-pill">Loading…</span>
+        <button id="modeBadge" type="button" class="status-pill" title="Configure Render backend API URL">
+          Loading…
+        </button>
+      </div>
+
+      <div id="apiDrawer" class="api-drawer">
+        <input
+          id="apiUrlInput"
+          class="input"
+          type="url"
+          placeholder="Render API URL (e.g. https://pehlakadam-job-feed-api.onrender.com)"
+          aria-label="Backend API base URL"
+        />
+        <button id="saveApiBtn" type="button" class="btn-primary">Connect API</button>
+        <button id="clearApiBtn" type="button" class="btn-secondary">Use Static</button>
       </div>
 
       <div class="controls">
@@ -354,6 +425,24 @@
       "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
       "ref", "fbclid", "gclid",
     ]);
+
+    const STORAGE_KEY = "job_feed_api_url";
+
+    function cleanBaseUrl(raw) {
+      return (raw || "").trim().replace(/\/+$/, "");
+    }
+
+    function resolveInitialApiBase() {
+      const params = new URLSearchParams(window.location.search);
+      const fromQuery = cleanBaseUrl(params.get("api"));
+      if (fromQuery) {
+        localStorage.setItem(STORAGE_KEY, fromQuery);
+        return fromQuery;
+      }
+      const fromStorage = cleanBaseUrl(localStorage.getItem(STORAGE_KEY));
+      if (fromStorage) return fromStorage;
+      return cleanBaseUrl(window.JOB_FEED_API_URL);
+    }
 
     function normalizeCity(city) {
       const c = (city || "").trim();
@@ -454,7 +543,22 @@
       return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
     }
 
+    async function fetchJsonWithTimeout(url, timeoutMs = 12000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const ct = res.headers.get("content-type") || "";
+        if (!ct.includes("application/json")) throw new Error("Non-JSON response");
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     const state = {
+      apiBase: resolveInitialApiBase(),
       useApi: false,
       rawJobs: [],
       cities: [],
@@ -469,7 +573,15 @@
     const fresherToggle = document.getElementById("fresherToggle");
     const countText = document.getElementById("countText");
     const modeBadge = document.getElementById("modeBadge");
+    const apiDrawer = document.getElementById("apiDrawer");
+    const apiUrlInput = document.getElementById("apiUrlInput");
+    const saveApiBtn = document.getElementById("saveApiBtn");
+    const clearApiBtn = document.getElementById("clearApiBtn");
     const feedContainer = document.getElementById("feedContainer");
+
+    function apiEndpoint(path) {
+      return state.apiBase ? `${state.apiBase}${path}` : path;
+    }
 
     function renderCityControls() {
       const options = [`<option value="">All cities</option>`]
@@ -527,14 +639,18 @@
 
     async function refreshFeed() {
       if (state.useApi) {
-        const params = new URLSearchParams();
-        if (state.city) params.set("city", state.city);
-        if (state.q.trim()) params.set("q", state.q.trim());
-        params.set("fresher_only", String(state.fresherOnly));
-        const res = await fetch(`/jobs?${params.toString()}`);
-        const jobs = await res.json();
-        renderJobs(jobs);
-        return;
+        try {
+          const params = new URLSearchParams();
+          if (state.city) params.set("city", state.city);
+          if (state.q.trim()) params.set("q", state.q.trim());
+          params.set("fresher_only", String(state.fresherOnly));
+          const jobs = await fetchJsonWithTimeout(apiEndpoint(`/jobs?${params.toString()}`));
+          renderJobs(jobs);
+          return;
+        } catch {
+          await loadStaticFallback();
+          return;
+        }
       }
 
       const jobs = searchLocal(state.rawJobs, {
@@ -547,8 +663,7 @@
 
     async function refreshCities() {
       if (state.useApi) {
-        const res = await fetch(`/cities?fresher_only=${state.fresherOnly}`);
-        state.cities = await res.json();
+        state.cities = await fetchJsonWithTimeout(apiEndpoint(`/cities?fresher_only=${state.fresherOnly}`));
       } else {
         const list = searchLocal(state.rawJobs, { fresherOnly: state.fresherOnly });
         state.cities = [...new Set(list.map((j) => j.city))].sort();
@@ -557,6 +672,22 @@
         state.city = "";
       }
       renderCityControls();
+    }
+
+    async function loadStaticFallback() {
+      try {
+        if (!state.rawJobs.length) {
+          const res = await fetch("./data/jobs.json");
+          state.rawJobs = await res.json();
+        }
+        state.useApi = false;
+        modeBadge.textContent = "Static feed";
+        await refreshCities();
+        await refreshFeed();
+      } catch {
+        modeBadge.textContent = "Error";
+        feedContainer.innerHTML = `<div class="empty-state"><p>Could not load job feed data.</p></div>`;
+      }
     }
 
     function resetFilters() {
@@ -595,34 +726,47 @@
       await refreshFeed();
     });
 
+    modeBadge.addEventListener("click", () => {
+      apiUrlInput.value = state.apiBase;
+      apiDrawer.classList.toggle("open");
+    });
+
+    saveApiBtn.addEventListener("click", async () => {
+      const next = cleanBaseUrl(apiUrlInput.value);
+      state.apiBase = next;
+      if (next) localStorage.setItem(STORAGE_KEY, next);
+      else localStorage.removeItem(STORAGE_KEY);
+      apiDrawer.classList.remove("open");
+      await init();
+    });
+
+    clearApiBtn.addEventListener("click", async () => {
+      state.apiBase = "";
+      localStorage.removeItem(STORAGE_KEY);
+      apiUrlInput.value = "";
+      apiDrawer.classList.remove("open");
+      await loadStaticFallback();
+    });
+
     async function init() {
+      modeBadge.textContent = state.apiBase ? "Connecting API…" : "Loading…";
       try {
-        const apiProbe = await fetch("/jobs");
-        if (apiProbe.ok && (apiProbe.headers.get("content-type") || "").includes("application/json")) {
-          const initialJobs = await apiProbe.json();
-          if (Array.isArray(initialJobs)) {
-            state.useApi = true;
-            modeBadge.textContent = "Live API";
-            await refreshCities();
+        const initialJobs = await fetchJsonWithTimeout(apiEndpoint("/jobs"));
+        if (Array.isArray(initialJobs)) {
+          state.useApi = true;
+          modeBadge.textContent = state.apiBase ? "Render API" : "Live API";
+          await refreshCities();
+          if (state.city || state.q.trim() || !state.fresherOnly) {
+            await refreshFeed();
+          } else {
             renderJobs(initialJobs);
-            return;
           }
+          return;
         }
       } catch {
-        // Static deployment fallback below.
+        // Fallback to static dataset when API is not reachable.
       }
-
-      try {
-        const res = await fetch("./data/jobs.json");
-        state.rawJobs = await res.json();
-        state.useApi = false;
-        modeBadge.textContent = "Static feed";
-        await refreshCities();
-        await refreshFeed();
-      } catch (err) {
-        modeBadge.textContent = "Error";
-        feedContainer.innerHTML = `<div class="empty-state"><p>Could not load job feed data.</p></div>`;
-      }
+      await loadStaticFallback();
     }
 
     init();
